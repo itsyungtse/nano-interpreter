@@ -1,0 +1,6 @@
+{
+  "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/main/crates/oxc_linter/schemas/oxlint.schema.json",
+  "rules": {},
+  "plugins": ["typescript"],
+  "ignore": ["node_modules", "dist"]
+}
