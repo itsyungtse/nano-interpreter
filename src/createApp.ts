@@ -101,6 +101,7 @@ function createApp({ agent }: CreateAppParams) {
         if (trimmed === "/exit" || trimmed === "exit") {
             agent.abort();
             tui.stop();
+            process.exit(0);
             return;
         }
 
