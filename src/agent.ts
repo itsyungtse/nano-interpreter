@@ -1,5 +1,5 @@
 import { Agent, AgentTool } from "@mariozechner/pi-agent-core";
-import { getModel, Type } from "@mariozechner/pi-ai";
+import { Type } from "@mariozechner/pi-ai";
 import util from "util";
 import { execFile } from "node:child_process";
 
@@ -17,11 +17,28 @@ Follow these rules strictly:
 3. **Unclear requests**: If the user's prompt is ambiguous or lacks enough detail to proceed safely, ask a clarifying question before taking any action. Do not guess intent for tasks that could have unintended consequences.
 `;
 
+const ollamaModel = {
+    id: "qwen2.5:7b",
+    name: "Qwen 2.5 7B (Ollama)",
+    api: "openai-completions" as const,
+    provider: "ollama",
+    baseUrl: "http://localhost:11434/v1",
+    reasoning: false,
+    input: ["text"] as ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 128000,
+    maxTokens: 32000,
+    apiKey: "dummy",
+    compat: { supportsDeveloperRole: false, supportsReasoningEffort: false },
+};
+
 const agent = new Agent({
     initialState: {
         systemPrompt: SYSTEM_PROMPT,
-        model: getModel("vercel-ai-gateway", "google/gemini-3.1-flash-lite-preview"),
+        model: ollamaModel,
+        thinkingLevel: "low",
     },
+    getApiKey: (provider) => (provider === "ollama" ? ollamaModel.apiKey : undefined),
 });
 
 const execCodeToolParams = Type.Object({

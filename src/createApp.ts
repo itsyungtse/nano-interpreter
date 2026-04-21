@@ -1,17 +1,59 @@
 import { Agent } from "@mariozechner/pi-agent-core";
-import { TUI, Text, Editor, ProcessTerminal } from "@mariozechner/pi-tui";
+import {
+    TUI,
+    Text,
+    TruncatedText,
+    Editor,
+    Markdown,
+    Loader,
+    Box,
+    Spacer,
+    ProcessTerminal,
+} from "@mariozechner/pi-tui";
+import type { MarkdownTheme } from "@mariozechner/pi-tui";
 import { runExecuteCodeConfirmation } from "./utils";
 
+// ── Markdown theme ────────────────────────────────────────────────────────────
+const markdownTheme: MarkdownTheme = {
+    heading: (t) => `\x1b[1;33m${t}\x1b[0m`,
+    link: (t) => `\x1b[36m${t}\x1b[0m`,
+    linkUrl: (t) => `\x1b[2;36m${t}\x1b[0m`,
+    code: (t) => `\x1b[38;5;208m${t}\x1b[0m`,
+    codeBlock: (t) => `\x1b[37m${t}\x1b[0m`,
+    codeBlockBorder: (t) => `\x1b[2;36m${t}\x1b[0m`,
+    quote: (t) => `\x1b[2;37m${t}\x1b[0m`,
+    quoteBorder: (t) => `\x1b[36m${t}\x1b[0m`,
+    hr: (t) => `\x1b[2m${t}\x1b[0m`,
+    listBullet: (t) => `\x1b[36m${t}\x1b[0m`,
+    bold: (t) => `\x1b[1m${t}\x1b[0m`,
+    italic: (t) => `\x1b[3m${t}\x1b[0m`,
+    strikethrough: (t) => `\x1b[9m${t}\x1b[0m`,
+    underline: (t) => `\x1b[4m${t}\x1b[0m`,
+};
+
+// ── Editor theme ─────────────────────────────────────────────────────────────
 const editorTheme = {
-    borderColor: (str: string) => `\x1b[36m${str}\x1b[0m`, // cyan
+    borderColor: (s: string) => `\x1b[2m${s}\x1b[0m`,
     selectList: {
-        selectedPrefix: (text: string) => `\x1b[32m${text}\x1b[0m`, // green
-        selectedText: (text: string) => `\x1b[1m${text}\x1b[0m`, // bold
-        description: (text: string) => `\x1b[90m${text}\x1b[0m`, // grey
-        scrollInfo: (text: string) => `\x1b[90m${text}\x1b[0m`, // grey
-        noMatch: (text: string) => `\x1b[31m${text}\x1b[0m`, // red
+        selectedPrefix: (t: string) => `\x1b[38;5;208m${t}\x1b[0m`,
+        selectedText: (t: string) => `\x1b[1;37m${t}\x1b[0m`,
+        description: (t: string) => `\x1b[90m${t}\x1b[0m`,
+        scrollInfo: (t: string) => `\x1b[90m${t}\x1b[0m`,
+        noMatch: (t: string) => `\x1b[31m${t}\x1b[0m`,
     },
 };
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function userMessageBox(content: string): Box {
+    const label = new Text(`\x1b[1;32m You\x1b[0m\n\n${content}`, 1, 1);
+    const box = new Box(1, 0, (t) => `\x1b[48;5;236m${t}\x1b[0m`);
+    box.addChild(label);
+    return box;
+}
+
+function assistantMarkdown(content: string): Markdown {
+    return new Markdown(content, 1, 1, markdownTheme);
+}
 
 interface CreateAppParams {
     agent: Agent;
@@ -21,19 +63,52 @@ function createApp({ agent }: CreateAppParams) {
     const terminal = new ProcessTerminal();
     const tui = new TUI(terminal);
 
-    // Add components
-    tui.addChild(new Text("Welcome to nano-interpreter!"));
+    // ── Header ────────────────────────────────────────────────────────────────
+    tui.addChild(
+        new TruncatedText(
+            `\x1b[1;38;5;208m◆ nano-interpreter\x1b[0m  \x1b[2mv1.0  ·  /exit to quit\x1b[0m`,
+            1,
+            0,
+        ),
+    );
+    tui.addChild(new Spacer(1));
 
+    // ── Editor ────────────────────────────────────────────────────────────────
     const editor = new Editor(tui, editorTheme);
+
+    // ── State ─────────────────────────────────────────────────────────────────
+    let loader: Loader | null = null;
+    let streamingMarkdown: Markdown | null = null;
+    let streamingContent = "";
+
+    function setProcessing(on: boolean) {
+        editor.disableSubmit = on;
+    }
+
+    // Keep editor pinned to the bottom by re-appending it after every addChild.
+    function addChildAboveEditor(component: Parameters<typeof tui.addChild>[0]) {
+        tui.removeChild(editor);
+        tui.addChild(component);
+        tui.addChild(editor);
+        tui.setFocus(editor);
+    }
+
+    // ── Input handler ─────────────────────────────────────────────────────────
     editor.onSubmit = (text) => {
-        if (text === "exit") {
+        const trimmed = text.trim();
+        if (!trimmed) return;
+
+        if (trimmed === "/exit" || trimmed === "exit") {
             agent.abort();
             tui.stop();
             return;
         }
-        agent.prompt(text);
+
+        setProcessing(true);
+        agent.prompt(trimmed);
     };
 
+    // ── Tool confirmation ─────────────────────────────────────────────────────
     agent.setBeforeToolCall(async (context) => {
         if (context.toolCall.name === "execute_code") {
             const ok = await runExecuteCodeConfirmation(
@@ -45,9 +120,7 @@ function createApp({ agent }: CreateAppParams) {
         }
     });
 
-    let streamingText: Text | null = null;
-    let streamingContent = "";
-
+    // ── Agent events ──────────────────────────────────────────────────────────
     agent.subscribe((event) => {
         if (event.type === "message_start") {
             if (event.message.role === "user") {
@@ -55,23 +128,46 @@ function createApp({ agent }: CreateAppParams) {
                     typeof event.message.content === "string"
                         ? event.message.content
                         : event.message.content
-                              .filter((b) => b.type === "text")
-                              .map((b) => (b as { type: "text"; text: string }).text)
+                              .filter((b: { type: string }) => b.type === "text")
+                              .map((b) => (b as { type: string; text: string }).text)
                               .join("");
-                tui.addChild(new Text(`> ${content}`, 1, 1, (text) => `\x1b[32m${text}\x1b[0m`));
+
+                addChildAboveEditor(userMessageBox(content));
+                addChildAboveEditor(new Spacer(1));
+
+                // Thinking spinner
+                loader = new Loader(
+                    tui,
+                    (s) => `\x1b[38;5;208m${s}\x1b[0m`,
+                    (s) => `\x1b[2m${s}\x1b[0m`,
+                    "Thinking…",
+                );
+                addChildAboveEditor(loader);
+                loader.start();
             } else if (event.message.role === "assistant") {
+                if (loader) {
+                    loader.stop();
+                    tui.removeChild(loader);
+                    loader = null;
+                }
+
                 streamingContent = "";
-                streamingText = new Text("* ");
-                tui.addChild(streamingText);
+                streamingMarkdown = assistantMarkdown("");
+                addChildAboveEditor(streamingMarkdown);
             }
         } else if (
             event.type === "message_update" &&
-            event.assistantMessageEvent.type === "text_delta"
+            event.assistantMessageEvent?.type === "text_delta"
         ) {
             streamingContent += event.assistantMessageEvent.delta;
-            streamingText?.setText(`Assistant: ${streamingContent}`);
+            streamingMarkdown?.setText(streamingContent);
         } else if (event.type === "message_end") {
-            streamingText = null;
+            if (streamingMarkdown) {
+                addChildAboveEditor(new Spacer(1));
+                streamingMarkdown = null;
+            }
+            streamingContent = "";
+            setProcessing(false);
         }
     });
 
