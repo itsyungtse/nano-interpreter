@@ -102,7 +102,6 @@ function createApp({ agent }: CreateAppParams) {
             agent.abort();
             tui.stop();
             process.exit(0);
-            return;
         }
 
         setProcessing(true);
