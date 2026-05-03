@@ -130,7 +130,7 @@ function createApp({ agent }: CreateAppParams) {
                 return ok ? undefined : { block: ok, reason: "User denied" };
             } catch (err) {
                 showError("beforeToolCall", err);
-                return { block: false, reason: "Confirmation dialog failed" };
+                return { block: true, reason: "Confirmation dialog failed" };
             }
         }
     });
