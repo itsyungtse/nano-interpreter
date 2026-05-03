@@ -12,6 +12,20 @@ import {
 } from "@mariozechner/pi-tui";
 import type { MarkdownTheme } from "@mariozechner/pi-tui";
 import { runExecuteCodeConfirmation } from "./utils";
+import { appendFileSync } from "node:fs";
+import { join } from "node:path";
+
+const LOG_FILE = join(process.cwd(), "error.log");
+
+function logError(source: string, err: unknown) {
+    const msg = err instanceof Error ? `${err.message}\n${err.stack ?? ""}` : String(err);
+    const line = `[${new Date().toISOString()}] [${source}] ${msg}\n`;
+    try {
+        appendFileSync(LOG_FILE, line);
+    } catch {
+        // can't write log — silently ignore to avoid recursive errors
+    }
+}
 
 // ── Markdown theme ────────────────────────────────────────────────────────────
 const markdownTheme: MarkdownTheme = {
@@ -44,6 +58,13 @@ const editorTheme = {
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+function errorBox(message: string): Box {
+    const label = new Text(`\x1b[1;31m Error\x1b[0m\n\n\x1b[31m${message}\x1b[0m`, 1, 1);
+    const box = new Box(1, 0, (t) => `\x1b[48;5;52m${t}\x1b[0m`);
+    box.addChild(label);
+    return box;
+}
+
 function userMessageBox(content: string): Box {
     const label = new Text(`\x1b[1;32m You\x1b[0m\n\n${content}`, 1, 1);
     const box = new Box(1, 0, (t) => `\x1b[48;5;236m${t}\x1b[0m`);
@@ -93,6 +114,19 @@ function createApp({ agent }: CreateAppParams) {
         tui.setFocus(editor);
     }
 
+    function showError(source: string, err: unknown) {
+        logError(source, err);
+        const msg = err instanceof Error ? err.message : String(err);
+        addChildAboveEditor(errorBox(msg));
+        addChildAboveEditor(new Spacer(1));
+        setProcessing(false);
+        if (loader) {
+            loader.stop();
+            tui.removeChild(loader);
+            loader = null;
+        }
+    }
+
     // ── Input handler ─────────────────────────────────────────────────────────
     editor.onSubmit = (text) => {
         const trimmed = text.trim();
@@ -105,69 +139,87 @@ function createApp({ agent }: CreateAppParams) {
         }
 
         setProcessing(true);
-        agent.prompt(trimmed);
+        agent.prompt(trimmed).catch((err: unknown) => showError("agent.prompt", err));
     };
 
     // ── Tool confirmation ─────────────────────────────────────────────────────
     agent.setBeforeToolCall(async (context) => {
         if (context.toolCall.name === "execute_code") {
-            const ok = await runExecuteCodeConfirmation(
-                tui,
-                context.toolCall.arguments.language,
-                context.toolCall.arguments.code,
-            );
-            return ok ? undefined : { block: ok, reason: "User denied" };
+            try {
+                const ok = await runExecuteCodeConfirmation(
+                    tui,
+                    context.toolCall.arguments.language,
+                    context.toolCall.arguments.code,
+                );
+                return ok ? undefined : { block: ok, reason: "User denied" };
+            } catch (err) {
+                showError("beforeToolCall", err);
+                return { block: false, reason: "Confirmation dialog failed" };
+            }
         }
     });
 
     // ── Agent events ──────────────────────────────────────────────────────────
     agent.subscribe((event) => {
-        if (event.type === "message_start") {
-            if (event.message.role === "user") {
-                const content =
-                    typeof event.message.content === "string"
-                        ? event.message.content
-                        : event.message.content
-                              .filter((b: { type: string }) => b.type === "text")
-                              .map((b) => (b as { type: string; text: string }).text)
-                              .join("");
+        logError("event", `type=${event.type}`);
+        try {
+            if (event.type === "message_start") {
+                if (event.message.role === "user") {
+                    const content =
+                        typeof event.message.content === "string"
+                            ? event.message.content
+                            : event.message.content
+                                  .filter((b: { type: string }) => b.type === "text")
+                                  .map((b) => (b as { type: string; text: string }).text)
+                                  .join("");
 
-                addChildAboveEditor(userMessageBox(content));
-                addChildAboveEditor(new Spacer(1));
+                    addChildAboveEditor(userMessageBox(content));
+                    addChildAboveEditor(new Spacer(1));
 
-                // Thinking spinner
-                loader = new Loader(
-                    tui,
-                    (s) => `\x1b[38;5;208m${s}\x1b[0m`,
-                    (s) => `\x1b[2m${s}\x1b[0m`,
-                    "Thinking…",
-                );
-                addChildAboveEditor(loader);
-                loader.start();
-            } else if (event.message.role === "assistant") {
-                if (loader) {
-                    loader.stop();
-                    tui.removeChild(loader);
-                    loader = null;
+                    // Thinking spinner
+                    loader = new Loader(
+                        tui,
+                        (s) => `\x1b[38;5;208m${s}\x1b[0m`,
+                        (s) => `\x1b[2m${s}\x1b[0m`,
+                        "Thinking…",
+                    );
+                    addChildAboveEditor(loader);
+                    loader.start();
+                } else if (event.message.role === "assistant") {
+                    if (loader) {
+                        loader.stop();
+                        tui.removeChild(loader);
+                        loader = null;
+                    }
+
+                    streamingContent = "";
+                    streamingMarkdown = assistantMarkdown("");
+                    addChildAboveEditor(streamingMarkdown);
                 }
-
+            } else if (
+                event.type === "message_update" &&
+                event.assistantMessageEvent?.type === "text_delta"
+            ) {
+                streamingContent += event.assistantMessageEvent.delta;
+                streamingMarkdown?.setText(streamingContent);
+            } else if (event.type === "message_end") {
+                if (streamingMarkdown) {
+                    addChildAboveEditor(new Spacer(1));
+                    streamingMarkdown = null;
+                }
                 streamingContent = "";
-                streamingMarkdown = assistantMarkdown("");
-                addChildAboveEditor(streamingMarkdown);
+                setProcessing(false);
+            } else if (event.type === "agent_end") {
+                const errMsg = event.messages.find(
+                    (m): m is Extract<typeof m, { errorMessage?: string }> =>
+                        "errorMessage" in m && !!m.errorMessage,
+                )?.errorMessage;
+                if (errMsg) {
+                    showError("agent_end", new Error(errMsg));
+                }
             }
-        } else if (
-            event.type === "message_update" &&
-            event.assistantMessageEvent?.type === "text_delta"
-        ) {
-            streamingContent += event.assistantMessageEvent.delta;
-            streamingMarkdown?.setText(streamingContent);
-        } else if (event.type === "message_end") {
-            if (streamingMarkdown) {
-                addChildAboveEditor(new Spacer(1));
-                streamingMarkdown = null;
-            }
-            streamingContent = "";
-            setProcessing(false);
+        } catch (err) {
+            showError("agent.subscribe", err);
         }
     });
 
