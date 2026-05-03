@@ -47,4 +47,4 @@ function runExecuteCodeConfirmation(
     });
 }
 
-export { runExecuteCodeConfirmation };
+export { runExecuteCodeConfirmation, truncateCode };
