@@ -1,0 +1,40 @@
+{
+    "name": "nano-interpreter",
+    "version": "1.0.1",
+    "description": "",
+    "keywords": [],
+    "homepage": "https://github.com/itsyungtse/nano-interpreter#readme",
+    "bugs": {
+        "url": "https://github.com/itsyungtse/nano-interpreter/issues"
+    },
+    "license": "ISC",
+    "author": "",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/itsyungtse/nano-interpreter.git"
+    },
+    "type": "module",
+    "main": "index.js",
+    "scripts": {
+        "dev": "tsx --env-file=.env ./src/main.ts",
+        "test": "vp test",
+        "lint": "vp lint src",
+        "lint:fix": "vp lint src --fix",
+        "fmt": "vp fmt src",
+        "fmt:check": "vp fmt src --check",
+        "prepare": "vp config"
+    },
+    "dependencies": {
+        "@mariozechner/pi-agent-core": "^0.63.1",
+        "@mariozechner/pi-ai": "^0.63.1",
+        "@mariozechner/pi-tui": "^0.63.1"
+    },
+    "devDependencies": {
+        "@types/node": "^25.5.0",
+        "tsx": "^4.21.0",
+        "typescript": "^6.0.2",
+        "vite-plus": "catalog:",
+        "vitest": "catalog:"
+    },
+    "packageManager": "pnpm@10.33.2"
+}
