@@ -1,7 +1,6 @@
 import { Agent } from "@mariozechner/pi-agent-core";
 import {
     TUI,
-    Text,
     TruncatedText,
     Editor,
     Markdown,
@@ -10,8 +9,8 @@ import {
     Spacer,
     ProcessTerminal,
 } from "@mariozechner/pi-tui";
-import type { MarkdownTheme } from "@mariozechner/pi-tui";
 import { runExecuteCodeConfirmation } from "./utils";
+import { colors, markdownTheme, editorTheme, styledText } from "./theme";
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -29,48 +28,11 @@ function logError(source: string, err: unknown) {
     }
 }
 
-// ── Markdown theme ────────────────────────────────────────────────────────────
-const markdownTheme: MarkdownTheme = {
-    heading: (t) => `\x1b[1;33m${t}\x1b[0m`,
-    link: (t) => `\x1b[36m${t}\x1b[0m`,
-    linkUrl: (t) => `\x1b[2;36m${t}\x1b[0m`,
-    code: (t) => `\x1b[38;5;208m${t}\x1b[0m`,
-    codeBlock: (t) => `\x1b[37m${t}\x1b[0m`,
-    codeBlockBorder: (t) => `\x1b[2;36m${t}\x1b[0m`,
-    quote: (t) => `\x1b[2;37m${t}\x1b[0m`,
-    quoteBorder: (t) => `\x1b[36m${t}\x1b[0m`,
-    hr: (t) => `\x1b[2m${t}\x1b[0m`,
-    listBullet: (t) => `\x1b[36m${t}\x1b[0m`,
-    bold: (t) => `\x1b[1m${t}\x1b[0m`,
-    italic: (t) => `\x1b[3m${t}\x1b[0m`,
-    strikethrough: (t) => `\x1b[9m${t}\x1b[0m`,
-    underline: (t) => `\x1b[4m${t}\x1b[0m`,
-};
-
-// ── Editor theme ─────────────────────────────────────────────────────────────
-const editorTheme = {
-    borderColor: (s: string) => `\x1b[2m${s}\x1b[0m`,
-    selectList: {
-        selectedPrefix: (t: string) => `\x1b[38;5;208m${t}\x1b[0m`,
-        selectedText: (t: string) => `\x1b[1;37m${t}\x1b[0m`,
-        description: (t: string) => `\x1b[90m${t}\x1b[0m`,
-        scrollInfo: (t: string) => `\x1b[90m${t}\x1b[0m`,
-        noMatch: (t: string) => `\x1b[31m${t}\x1b[0m`,
-    },
-};
-
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function errorBox(message: string): Box {
-    const label = new Text(`\x1b[1;31m Error\x1b[0m\n\n\x1b[31m${message}\x1b[0m`, 1, 1);
-    const box = new Box(1, 0, (t) => `\x1b[48;5;52m${t}\x1b[0m`);
-    box.addChild(label);
-    return box;
-}
-
-function userMessageBox(content: string): Box {
-    const label = new Text(`\x1b[1;32m You\x1b[0m\n\n${content}`, 1, 1);
-    const box = new Box(1, 0, (t) => `\x1b[48;5;236m${t}\x1b[0m`);
-    box.addChild(label);
+    const box = new Box(1, 0, colors.bgError);
+    box.addChild(styledText(" Error", "redBold"));
+    box.addChild(styledText(message, "red"));
     return box;
 }
 
@@ -89,7 +51,7 @@ function createApp({ agent }: CreateAppParams) {
     // ── Header ────────────────────────────────────────────────────────────────
     tui.addChild(
         new TruncatedText(
-            `\x1b[1;38;5;208m◆ nano-interpreter\x1b[0m  \x1b[2mv1.0  ·  /exit to quit\x1b[0m`,
+            `${colors.accentBold("◆ nano-interpreter")}  ${colors.dim("v1.0  ·  /exit to quit")}`,
             1,
             0,
         ),
@@ -173,7 +135,6 @@ function createApp({ agent }: CreateAppParams) {
 
     // ── Agent events ──────────────────────────────────────────────────────────
     agent.subscribe((event) => {
-        logError("event", `type=${event.type}`);
         try {
             if (event.type === "message_start") {
                 if (event.message.role === "user") {
@@ -185,16 +146,11 @@ function createApp({ agent }: CreateAppParams) {
                                   .map((b) => (b as { type: string; text: string }).text)
                                   .join("");
 
-                    addChildAboveEditor(userMessageBox(content));
+                    addChildAboveEditor(styledText(content, "green"));
                     addChildAboveEditor(new Spacer(1));
 
                     // Thinking spinner
-                    loader = new Loader(
-                        tui,
-                        (s) => `\x1b[38;5;208m${s}\x1b[0m`,
-                        (s) => `\x1b[2m${s}\x1b[0m`,
-                        "Thinking…",
-                    );
+                    loader = new Loader(tui, colors.accent, colors.dim, "Thinking…");
                     addChildAboveEditor(loader);
                     loader.start();
                 } else if (event.message.role === "assistant") {

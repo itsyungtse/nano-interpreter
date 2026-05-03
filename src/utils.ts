@@ -1,4 +1,5 @@
-import { Component, Editor, Text, TUI } from "@mariozechner/pi-tui";
+import { Component, Editor, TUI } from "@mariozechner/pi-tui";
+import { styledText } from "./theme";
 
 const MAX_PREVIEW_LINES = 10;
 
@@ -21,15 +22,17 @@ function runExecuteCodeConfirmation(
 ) {
     return new Promise<boolean>((resolve) => {
         const preview = truncateCode(code);
-        const label = new Text(
-            `\x1b[2m${preview}\x1b[0m\n\x1b[1mRun with ${language}?\x1b[0m \x1b[2m(y/n)\x1b[0m`,
-        );
+        const previewLabel = styledText(preview, "dim");
+        const promptLabel = styledText(`Run with ${language}?`, "bold");
+        const hintLabel = styledText("(y/n)", "dim");
 
         const previousOnSubmit = editor.onSubmit;
 
         const cleanup = () => {
             editor.onSubmit = previousOnSubmit;
-            removeComponent(label);
+            removeComponent(previewLabel);
+            removeComponent(promptLabel);
+            removeComponent(hintLabel);
         };
 
         editor.onSubmit = (value) => {
@@ -37,7 +40,9 @@ function runExecuteCodeConfirmation(
             resolve(value.trim().toLowerCase() === "y");
         };
 
-        addComponent(label);
+        addComponent(previewLabel);
+        addComponent(promptLabel);
+        addComponent(hintLabel);
         tui.setFocus(editor);
     });
 }
