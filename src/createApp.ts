@@ -150,6 +150,9 @@ function createApp({ agent }: CreateAppParams) {
             try {
                 const ok = await runExecuteCodeConfirmation(
                     tui,
+                    editor,
+                    addChildAboveEditor,
+                    (c) => tui.removeChild(c),
                     context.toolCall.arguments.language,
                     context.toolCall.arguments.code,
                 );
