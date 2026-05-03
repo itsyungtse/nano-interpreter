@@ -17,6 +17,8 @@ import { join } from "node:path";
 
 const LOG_FILE = join(process.cwd(), "error.log");
 
+const ALLOWED_LANGUAGES = new Set(["osascript", "python3", "node", "ruby", "bash"]);
+
 function logError(source: string, err: unknown) {
     const msg = err instanceof Error ? `${err.message}\n${err.stack ?? ""}` : String(err);
     const line = `[${new Date().toISOString()}] [${source}] ${msg}\n`;
@@ -156,6 +158,13 @@ function createApp({ agent }: CreateAppParams) {
                 showError("beforeToolCall", err);
                 return { block: false, reason: "Confirmation dialog failed" };
             }
+        }
+
+        if (!ALLOWED_LANGUAGES.has(context.toolCall.arguments.language)) {
+            return {
+                block: true,
+                reason: `Language "${context.toolCall.arguments.language}" is not allowed.`,
+            };
         }
     });
 
