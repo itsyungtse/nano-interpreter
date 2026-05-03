@@ -109,13 +109,22 @@ function createApp({ agent }: CreateAppParams) {
     // ── Tool confirmation ─────────────────────────────────────────────────────
     agent.setBeforeToolCall(async (context) => {
         if (context.toolCall.name === "execute_code") {
+            const language = context.toolCall.arguments.language;
+
+            if (!ALLOWED_LANGUAGES.has(language)) {
+                return {
+                    block: true,
+                    reason: `Language "${language}" is not allowed.`,
+                };
+            }
+
             try {
                 const ok = await runExecuteCodeConfirmation(
                     tui,
                     editor,
                     addChildAboveEditor,
                     (c) => tui.removeChild(c),
-                    context.toolCall.arguments.language,
+                    language,
                     context.toolCall.arguments.code,
                 );
                 return ok ? undefined : { block: ok, reason: "User denied" };
@@ -123,13 +132,6 @@ function createApp({ agent }: CreateAppParams) {
                 showError("beforeToolCall", err);
                 return { block: false, reason: "Confirmation dialog failed" };
             }
-        }
-
-        if (!ALLOWED_LANGUAGES.has(context.toolCall.arguments.language)) {
-            return {
-                block: true,
-                reason: `Language "${context.toolCall.arguments.language}" is not allowed.`,
-            };
         }
     });
 
